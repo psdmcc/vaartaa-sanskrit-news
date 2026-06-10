@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Sanskrit Vaarta Corpus Dashboard</title>
+
+    <style>
+        body {
+            font-family: monospace;
+            background: #0e0e0e;
+            color: #d0d0d0;
+            padding: 20px;
+        }
+
+        h2 { color: #6ee7ff; }
+
+        .box {
+            border: 1px solid #333;
+            padding: 10px;
+            margin-bottom: 20px;
+        }
+
+        .fail { color: #ff6b6b; }
+        .ok { color: #51cf66; }
+    </style>
+
+    <script>
+        async function load() {
+            const res = await fetch("/stats");
+            const data = await res.json();
+
+            document.getElementById("status").innerHTML =
+                data.status.map(x => `<div>${x[0]}: ${x[1]}</div>`).join("");
+
+            document.getElementById("failed").innerHTML =
+                data.failed.map(x =>
+                    `<div class="fail">${x[0]} | ${x[1]} | retries=${x[2]}</div>`
+                ).join("");
+
+            document.getElementById("clusters").innerHTML =
+                data.clusters.map(x =>
+                    `<div>cluster ${x[0]}: ${x[1]}</div>`
+                ).join("");
+        }
+
+        setInterval(load, 2000);
+        window.onload = load;
+    </script>
+</head>
+
+<body>
+
+<h1>📊 Sanskrit Vaarta Corpus Dashboard</h1>
+
+<div class="box">
+    <h2>Pipeline Status</h2>
+    <div id="status"></div>
+</div>
+
+<div class="box">
+    <h2>Failures</h2>
+    <div id="failed"></div>
+</div>
+
+<div class="box">
+    <h2>Clusters</h2>
+    <div id="clusters"></div>
+</div>
+
+</body>
+</html>

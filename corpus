@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+
+import sys
+import pandas as pd
+
+from src.core.db import init_db, add_videos
+from src.run_pipeline import main as run_pipeline
+
+
+def cmd_init(csv_path):
+    df = pd.read_csv(csv_path)
+    vids = df["video_id"].dropna().tolist()
+
+    con = init_db()
+    add_videos(con, vids)
+
+    print(f"Loaded {len(vids)} videos into DB")
+
+
+def cmd_run():
+    run_pipeline()
+
+
+def main():
+    cmd = sys.argv[1]
+
+    if cmd == "init":
+        cmd_init(sys.argv[2])
+
+    elif cmd == "run":
+        cmd_run()
+
+    else:
+        print("Usage:")
+        print("  corpus init data/test_scrape.csv")
+        print("  corpus run")
+
+
+if __name__ == "__main__":
+    main()

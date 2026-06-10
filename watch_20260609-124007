@@ -1,0 +1,23 @@
+USER               PID  %CPU %MEM      VSZ    RSS   TT  STAT STARTED      TIME C
+OMMAND                                                                          
+croma            97462 115.2  1.6  7565592 137932   ??  S    11:37am  70:55.17 /
+Applications/Firefox.app/Contents/MacOS/plugin-container.app/Contents/MacOS/plug
+in-container -isForBrowser -prefsHandle 0:48632 -prefMapHandle 1:294155 -jsInitH
+andle 2:156120 -sbStartup -sbAppPath /Applications/Firefox.app -sbLevel 3 -paren
+tBuildID 20260525130955 -ipcHandle 0 -initialChannelId {6702a515-83dc-43a5-b525-
+b2f39e64c379} -parentPid 732 -crashReporter gecko-crash-server-pipe.732 -crashHe
+lperSend 3 -crashHelperRecv 0 -greomni /Applications/Firefox.app/Contents/Resour
+ces/omni.ja -appomni /Applications/Firefox.app/Contents/Resources/browser/omni.j
+a -appDir /Applications/Firefox.app/Contents/Resources/browser -profile /Users/c
+roma/Library/Application Support/Firefox/Profiles/1l902wmi.default-release-17345
+74943805 org.mozilla.machname.2141470837 1480 tab                               
+root             87390  67.2  1.2  4528392 104480   ??  Rs    3:02am   2:26.99 /
+System/Library/PrivateFrameworks/XprotectFramework.framework/Versions/A/XPCServi
+ces/XprotectService.xpc/Contents/MacOS/XprotectService                          
+croma            67297  37.5  0.3  4444244  24436   ??  S    Sun08pm  26:19.60 /
+System/Library/PrivateFrameworks/CoreDuetContext.framework/Resources/ContextStor
+eAgent                                                                          
+root               113  33.0  0.3  4447324  21792   ??  Ss   Wed09am  75:22.80 /
+System/Library/PrivateFrameworks/CoreDuetContext.framework/Resources/contextstor
+ed                                                                              
+croma            98459  27.2  1.0  5517220  80640   ??  S    12:20pm   3:49.86 /

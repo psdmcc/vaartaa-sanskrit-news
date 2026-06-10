@@ -1,0 +1,363 @@
+import json
+import os
+import shutil
+import tempfile
+import traceback
+
+import requests
+import yt_dlp
+from faster_whisper import WhisperModel
+
+from src.core.db import get_conn
+
+def has_devanagari(s: str) -> bool:
+    return any('\u0900' <= c <= '\u097F' for c in s)
+
+# ============================================================
+# Whisper singleton
+# ============================================================
+
+WHISPER_MODEL = None
+
+
+def get_model():
+    global WHISPER_MODEL
+
+    if WHISPER_MODEL is None:
+        print("[WHISPER] loading faster-whisper model...")
+
+        WHISPER_MODEL = WhisperModel(
+            "base",
+            device="cpu",
+            compute_type="int8"
+        )
+
+    return WHISPER_MODEL
+
+
+# ============================================================
+# Caption extraction
+# ============================================================
+
+def fetch_captions(video_id):
+    url = f"https://www.youtube.com/watch?v={video_id}"
+
+    ydl_opts = {
+        "quiet": True,
+        "no_warnings": True,
+        "skip_download": True,
+    }
+
+    try:
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            info = ydl.extract_info(url, download=False)
+
+        subs = (
+            info.get("automatic_captions")
+            or info.get("subtitles")
+            or {}
+        )
+
+        # Sanskrit first, then Hindi, then English
+        for lang in ["sa", "hi", "en"]:
+
+            if lang not in subs:
+                continue
+
+            print(f"[DEBUG] checking lang={lang} video={video_id}")
+
+            track = None
+
+            for item in subs[lang]:
+                if item.get("ext") in ["json3", "vtt", "srv1", "srv3"]:
+                    track = item
+                    break
+
+            if not track:
+                available = []
+                try:
+                    available = [
+                        i.get("ext")
+                        for i in subs.get(lang, [])
+                        if isinstance(i, dict)
+                    ]
+                except Exception:
+                    available = []
+
+                print(
+                    f"[DEBUG] no caption track found | "
+                    f"video={video_id} lang={lang} | available={available}"
+                )
+                continue
+
+            r = requests.get(track["url"], timeout=30)
+
+            if r.status_code != 200:
+                print(
+                    f"[DEBUG] HTTP FAIL {r.status_code} | "
+                    f"video={video_id} lang={lang}"
+                )
+                continue
+
+            try:
+                data = r.json()
+            except Exception:
+                continue
+
+            if not data or "events" not in data:
+                print(
+                    f"[DEBUG] EMPTY OR INVALID CAPTION JSON | "
+                    f"video={video_id} lang={lang}"
+                )
+                continue
+
+            pieces = []
+
+            for event in data.get("events", []):
+                segs = event.get("segs")
+                if not segs:
+                    continue
+
+                text = "".join(seg.get("utf8", "") for seg in segs).strip()
+
+                if text:
+                    pieces.append(text)
+
+            transcript = " ".join(pieces).strip()
+
+            if transcript:
+                print(f"[CAPTIONS] {video_id}")
+                return transcript
+
+        return None
+
+    except Exception as e:
+        print(f"[ERROR] {video_id}: {e}")
+        return None
+
+# ============================================================
+# Audio download
+# ============================================================
+
+def download_audio(video_id):
+    url = f"https://www.youtube.com/watch?v={video_id}"
+
+    tmp_dir = tempfile.mkdtemp()
+
+    output = os.path.join(
+        tmp_dir,
+        "audio.%(ext)s"
+    )
+
+    ydl_opts = {
+        "format": "bestaudio/best",
+        "outtmpl": output,
+        "quiet": True,
+        "no_warnings": True,
+        "postprocessors": [
+            {
+                "key": "FFmpegExtractAudio",
+                "preferredcodec": "mp3",
+                "preferredquality": "192",
+            }
+        ],
+    }
+
+    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+        ydl.download([url])
+
+    return tmp_dir
+
+
+# ============================================================
+# Whisper transcription
+# ============================================================
+
+def transcribe_audio(audio_dir):
+
+    model = get_model()
+
+    audio_file = os.path.join(
+        audio_dir,
+        "audio.mp3"
+    )
+
+    if not os.path.exists(audio_file):
+        raise RuntimeError(
+            f"audio file missing: {audio_file}"
+        )
+
+    segments, info = model.transcribe(
+        audio,
+        language="hi",  # or "sa" if you force it experimentally
+    tasks="transcribe"
+    )
+
+    parts = []
+
+    for seg in segments:
+        if seg.text:
+            parts.append(seg.text.strip())
+
+    text = " ".join(parts).strip()
+
+    if not text:
+        raise RuntimeError("NO_TRANSCRIPT")
+
+    return text
+
+
+# ============================================================
+# Process one video
+# ============================================================
+
+def process_video(video_id):
+
+    con = get_conn()
+
+    audio_dir = None
+
+    try:
+
+        print(f"[START] {video_id}")
+
+        # ----------------------------------
+        # captions first
+        # ----------------------------------
+    result = fetch_captions(video_id)
+
+    if isinstance(result, tuple):
+            text, meta = result
+    else:
+            text = result
+            meta = {
+            "language_mode": None,
+            "source_mode": "caption_or_whisper_unknown"
+            }
+
+        # ----------------------------------
+        # whisper fallback
+        # ----------------------------------
+    if not text:
+
+            print(f"[WHISPER] fallback triggered | video={video_id}")
+
+        audio_dir = download_audio(video_id)
+
+        text = transcribe_audio(audio_dir)
+
+        if not has_devanagari(text):
+        print(f"[WHISPER DROP] {video_id}")
+        raise RuntimeError("WHISPER_NON_DEVANAGARI")
+
+        meta = {
+            "language_mode": None,
+            "source_mode": "whisper"
+        }
+
+        if not raw_text:
+            print(f"[WHISPER] empty output | video={video_id}")
+            text = None
+        else:
+            # --- NORMALIZATION LAYER (CRITICAL) ---
+            try:
+                from indic_transliteration import sanscript
+                from indic_transliteration.sanscript import transliterate
+
+                def force_devanagari(t: str) -> str:
+                    return transliterate(t, sanscript.ITRANS, sanscript.DEVANAGARI)
+    
+                text = force_devanagari(raw_text)
+
+            source_mode = f"whisper:{language_mode or 'unknown'}"
+
+            return text, {
+            "video_id": video_id,
+            "language_mode": language_mode,
+            "source_mode": source_mode
+            }
+
+            except Exception as e:
+                print(f"[WHISPER] normalization failed | video={video_id} error={e}")
+                text = raw_text.strip()
+
+        # ----------------------------------
+        # save transcript
+        # ----------------------------------
+        con.execute(
+            """
+            UPDATE videos
+            SET transcript = ?,
+                status = 'done',
+                last_error = NULL
+            WHERE video_id = ?
+            """,
+            (text, video_id)
+        )
+
+        con.commit()
+
+        print(f"[DONE] {video_id}")
+
+    except Exception as e:
+
+        err = str(e)
+
+        print(f"[FAIL] {video_id}: {err}")
+
+        traceback.print_exc()
+
+        con.execute(
+            """
+            UPDATE videos
+            SET status='failed',
+                retries=retries+1,
+                last_error=?
+            WHERE video_id=?
+            """,
+            (err[:250], video_id)
+        )
+
+        con.commit()
+
+    finally:
+
+        if audio_dir:
+            shutil.rmtree(
+                audio_dir,
+                ignore_errors=True
+            )
+
+        con.close()
+
+
+# ============================================================
+# Batch runner
+# ============================================================
+
+def run_batch(limit=10):
+
+    con = get_conn()
+
+    rows = con.execute(
+        """
+        SELECT video_id
+        FROM videos
+        WHERE status='pending'
+        LIMIT ?
+        """,
+        (limit,)
+    ).fetchall()
+
+    con.close()
+
+    for (video_id,) in rows:
+        process_video(video_id)
+
+
+# ============================================================
+# CLI
+# ============================================================
+
+if __name__ == "__main__":
+    run_batch(10)
